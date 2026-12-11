@@ -21,18 +21,28 @@ Colab notebook ──HTTPS + workshop key──> Gateway (FastAPI) ──SDK─�
 | `gateway/` | FastAPI service that claims a sandbox, runs code, returns output, deletes the sandbox |
 | `notebook/sandboxing_ai_agents_workshop.ipynb` | The attendee notebook (Labs 1 to 4 plus bonus) |
 | `stage/` | Terminal versions of the three dangers and the fix, for your laptop on stage |
+| `stage/replay.py` | Replay mode (`--replay`): recorded agent code, run through the real tools, no Gemini |
+| `stage/preflight.sh` | Pre-stage check: cluster, warm pool, smoke test, Gemini. Prints GO / USE REPLAY / NO GO |
+| `infra/local/` | kind version of the cluster for rehearsing on a laptop |
 
 ## 0. Local rehearsal on your laptop (no cloud credits)
 
-Needs Docker Desktop (4+ CPUs, 6+ GB RAM), `brew install kind kubectl`.
+Needs Docker Desktop (4+ CPUs, 6+ GB RAM), `brew install kind kubectl`. Tested on an Apple Silicon Mac (M3) with kind 0.33.
 
 ```bash
-./infra/local/setup-kind.sh          # kind cluster + Agent Sandbox + router + 3 warm sandboxes
-cd stage && pip install -r requirements.txt
-python smoke_test_local.py           # no Gemini needed: checks secrets, network, timeout
-export GOOGLE_API_KEY=...            # SANDBOX_MODE defaults to "local"
-python setup_demo.py && python demo_safe.py secrets
+./infra/local/setup-kind.sh          # kind cluster + Agent Sandbox v1.0.14 + router + 3 warm sandboxes
+cd stage
+python3 -m venv .venv && source .venv/bin/activate   # Homebrew Python refuses a global pip install
+pip install -r requirements.txt
+python setup_demo.py
+python smoke_test_local.py           # no Gemini needed; prints PASS/FAIL per check, exits 1 on failure
+echo 'GOOGLE_API_KEY=...' > ../.env  # key from https://aistudio.google.com/apikey
+./preflight.sh                       # GO / USE REPLAY / NO GO
 ```
+
+`setup-kind.sh` pins Agent Sandbox to `v1.0.14`. The router manifest on the upstream main branch points at `sandbox-router-go:latest`, which is not published, so the script sets the router image to the release tag.
+
+Other Docker containers compete for memory with the kind node. If `kubectl get nodes` stops answering, run `docker start devfest-local-control-plane`; the cluster and warm pool come back on their own.
 
 Local differs from GKE in one way: no gVisor (it can't run inside kind on macOS). The box still has no network out, no Kubernetes credentials and CPU, memory and time limits. Say so on stage: "on GKE, gVisor adds kernel isolation on top."
 
@@ -75,22 +85,34 @@ The gateway allows 20 concurrent runs per replica (2 replicas), and each run is 
 ## 3. Stage demos (your laptop)
 
 ```bash
-cd stage
-pip install -r requirements.txt
-export GOOGLE_API_KEY=...
+cd stage && source .venv/bin/activate
+set -a && source ../.env && set +a   # loads GOOGLE_API_KEY without echoing it
 # local kind cluster: nothing else to set. Shared GKE gateway instead:
 # export SANDBOX_MODE=gateway GATEWAY_URL=http://EXTERNAL-IP WORKSHOP_KEY=KEY
+./preflight.sh                  # run about 10 minutes before your slot
 python setup_demo.py            # reset before every run
 python demo_unsafe.py secrets   # Danger 1
 python demo_unsafe.py inject    # Danger 2 (deletes files in stage/my_project only)
-python demo_unsafe.py runaway   # Danger 3 (Ctrl+C to stop)
+python demo_unsafe.py runaway   # Danger 3 (never returns: Ctrl+C to stop)
 python setup_demo.py
 python demo_safe.py secrets     # same three, now contained
 python demo_safe.py inject
 python demo_safe.py runaway
 ```
 
-The unsafe tool only ever runs inside `stage/my_project`. Never point it at a real folder.
+The model defaults to `gemini-3.6-flash`; override with `MODEL=...`. On the free tier that model allows only 20 requests a day and each demo uses 2 to 6, so use a project with billing for rehearsals and the talk.
+
+**Replay mode.** If preflight says USE REPLAY (Gemini overloaded, out of quota or no Wi-Fi), add `--replay` to every demo command, for example `python demo_safe.py inject --replay`. It plays back recorded agent code with a typing effect and runs it through the real `run_python` / `run_python_sandboxed`, so the leak, the deleted files and the timeout all happen for real. Only the model is replaced. `REPLAY_SPEED` sets seconds per typed character (default `0.008`, `0` for instant).
+
+**Preflight verdicts.**
+
+| Verdict | Meaning | Do |
+| --- | --- | --- |
+| GO | Cluster, warm pool, smoke test and Gemini all OK | Run live |
+| USE REPLAY | Sandbox fine, Gemini not | Add `--replay` everywhere |
+| NO GO | Cluster down or smoke test failing | Fix the cluster; unsafe demos still work with `--replay`, safe demos need the cluster |
+
+The unsafe tool only ever runs inside `stage/my_project`. Never point it at a real folder. The unsafe `secrets` demo prints your laptop's environment (real keys are stripped), so run it from a clean terminal.
 
 ## 4. Attendee notebook
 
@@ -102,4 +124,7 @@ To change the notebook, edit `notebook/build_notebook.py` and run it.
 
 ```bash
 gcloud container clusters delete devfest-sandbox --location=asia-south1
+kind delete cluster --name devfest-local
 ```
+
+Revoke the Gemini API key in AI Studio and rotate the workshop key.

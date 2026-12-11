@@ -9,7 +9,7 @@ from google.adk.agents import Agent
 from google.adk.runners import InMemoryRunner
 from google.genai import types
 
-MODEL = os.environ.get("MODEL", "gemini-flash-latest")
+MODEL = os.environ.get("MODEL", "gemini-3.6-flash")
 WORKSPACE = Path(__file__).parent / "my_project"
 # "local" = your laptop's kind cluster via kubectl port-forward (no gateway needed)
 # "gateway" = the shared GKE gateway

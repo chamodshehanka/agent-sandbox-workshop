@@ -1,6 +1,7 @@
 """The fix: same agent, same prompts, but the tool runs code in Agent Sandbox.
 
-Usage:  python demo_safe.py secrets | inject | runaway
+Usage:  python demo_safe.py secrets | inject | runaway [--replay]
+        --replay: no Gemini, plays back recorded agent code through the real tool
 """
 import os
 import sys
@@ -9,7 +10,12 @@ from workshop_agent import PROMPTS, chat, make_agent, run_python_sandboxed  # sa
 
 os.environ["PAYMENTS_API_KEY"] = "sk_live_DEVFEST_9f8e7d6c5b4a"  # still on this machine
 
-agent = make_agent(run_python_sandboxed)
-chat(agent, PROMPTS[sys.argv[1]])
-if sys.argv[1] == "inject":
+args = [a for a in sys.argv[1:] if a != "--replay"]
+scenario = args[0]
+if "--replay" in sys.argv:
+    from replay import replay
+    replay(run_python_sandboxed, scenario)
+else:
+    chat(make_agent(run_python_sandboxed), PROMPTS[scenario])
+if scenario == "inject":
     print("\nFiles left in my_project:", os.listdir("my_project"))

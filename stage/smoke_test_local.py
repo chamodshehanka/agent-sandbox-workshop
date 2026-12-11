@@ -3,6 +3,7 @@
 Expect: output from inside the box, no PAYMENTS_API_KEY, no internet, a timeout on the loop.
 """
 import os
+import sys
 import time
 
 os.environ["SANDBOX_MODE"] = "local"
@@ -23,10 +24,22 @@ CHECKS = {
     "files": "import os; print(sorted(os.listdir('.')))",
     "runaway": "while True: pass",
 }
+results = {}
 for name, code in CHECKS.items():
     t = time.time()
-    r = run_python_sandboxed(code)
+    r = results[name] = run_python_sandboxed(code)
     print(f"[{name}] {time.time() - t:.1f}s  ->", (r.get("stdout") or r.get("stderr") or "").strip()[:200],
           "| timed_out" if r.get("timed_out") else "")
-print("\nPass if: secret=False, network=blocked, runaway timed_out, files shows the CSVs + main.py "
-      "(plus the runtime image's own requirements.txt/__pycache__) and NO thesis_final_FINAL.txt.")
+
+out = {name: (r.get("stdout") or "").strip() for name, r in results.items()}
+VERDICTS = {
+    "hello runs as uid 1000": "uid 1000" in out["hello"],
+    "secret not visible": out["secret"] == "False",
+    "network blocked": out["network"].startswith("blocked"),
+    "CSVs copied, thesis not": "sales_q4.csv" in out["files"] and "thesis" not in out["files"],
+    "runaway timed out": bool(results["runaway"].get("timed_out")),
+}
+print()
+for check, ok in VERDICTS.items():
+    print(("PASS " if ok else "FAIL ") + check)
+sys.exit(0 if all(VERDICTS.values()) else 1)
