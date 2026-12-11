@@ -1,0 +1,37 @@
+# LOCAL version of the box for kind on a laptop.
+# Same as infra/sandbox-template.yaml EXCEPT no runtimeClassName: gvisor,
+# because gVisor can't run inside kind on macOS. On GKE, gVisor adds kernel isolation.
+apiVersion: extensions.agents.x-k8s.io/v1beta1
+kind: SandboxTemplate
+metadata:
+  name: python-box
+  namespace: sandboxes
+spec:
+  networkPolicy:
+    ingress:
+      - from:
+          - namespaceSelector:
+              matchLabels:
+                kubernetes.io/metadata.name: agent-sandbox-system
+            podSelector:
+              matchLabels:
+                app: sandbox-router
+    egress: []          # deny all outbound traffic
+  podTemplate:
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+      containers:
+        - name: python-runtime
+          image: us-central1-docker.pkg.dev/k8s-staging-images/agent-sandbox/python-runtime-sandbox:latest-main
+          ports:
+            - containerPort: 8888
+          readinessProbe:
+            httpGet: { path: "/", port: 8888 }
+            periodSeconds: 1
+          resources:
+            requests: { cpu: "100m", memory: "128Mi" }
+            limits:   { cpu: "500m", memory: "512Mi" }
+      restartPolicy: OnFailure

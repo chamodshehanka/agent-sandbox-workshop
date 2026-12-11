@@ -1,0 +1,77 @@
+# Workshop gateway: the only door attendees use. Replace IMAGE before applying.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: workshop
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: sandbox-gateway
+  namespace: workshop
+---
+# Least privilege: the gateway can manage claims and read sandboxes, only in "sandboxes".
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: sandbox-claimer
+  namespace: sandboxes
+rules:
+  - apiGroups: ["extensions.agents.x-k8s.io"]
+    resources: ["sandboxclaims"]
+    verbs: ["create", "get", "list", "watch", "delete"]
+  - apiGroups: ["agents.x-k8s.io"]
+    resources: ["sandboxes"]
+    verbs: ["get", "list", "watch"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: sandbox-gateway
+  namespace: sandboxes
+subjects:
+  - kind: ServiceAccount
+    name: sandbox-gateway
+    namespace: workshop
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: sandbox-claimer
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: sandbox-gateway
+  namespace: workshop
+spec:
+  replicas: 2
+  selector:
+    matchLabels: { app: sandbox-gateway }
+  template:
+    metadata:
+      labels: { app: sandbox-gateway }
+    spec:
+      serviceAccountName: sandbox-gateway
+      containers:
+        - name: gateway
+          image: IMAGE   # e.g. asia-south1-docker.pkg.dev/PROJECT/workshop/sandbox-gateway:v1
+          ports: [{ containerPort: 8080 }]
+          env:
+            - name: WORKSHOP_KEY
+              valueFrom: { secretKeyRef: { name: workshop-key, key: key } }
+            - name: MAX_CONCURRENT
+              value: "20"    # per replica
+          readinessProbe:
+            httpGet: { path: /healthz, port: 8080 }
+          resources:
+            requests: { cpu: "500m", memory: "512Mi" }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: sandbox-gateway
+  namespace: workshop
+spec:
+  type: LoadBalancer
+  selector: { app: sandbox-gateway }
+  ports: [{ port: 80, targetPort: 8080 }]

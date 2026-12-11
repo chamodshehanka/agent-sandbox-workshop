@@ -1,0 +1,10 @@
+# Small pool for a laptop: only you use it on stage.
+apiVersion: extensions.agents.x-k8s.io/v1beta1
+kind: SandboxWarmPool
+metadata:
+  name: python-box-pool
+  namespace: sandboxes
+spec:
+  replicas: 3
+  sandboxTemplateRef:
+    name: python-box

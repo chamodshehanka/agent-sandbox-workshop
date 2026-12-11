@@ -1,0 +1,10 @@
+# What the gateway creates for each request (via the Python SDK).
+# Stage demo: kubectl apply -f this, then: kubectl get sandboxes -n sandboxes -w
+apiVersion: extensions.agents.x-k8s.io/v1beta1
+kind: SandboxClaim
+metadata:
+  name: devfest-demo-claim
+  namespace: sandboxes
+spec:
+  warmPoolRef:
+    name: python-box-pool      # take a pre-warmed sandbox from this pool

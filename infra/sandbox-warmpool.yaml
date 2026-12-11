@@ -1,0 +1,11 @@
+# Keeps sandboxes pre-started so a claim is ready in about a second.
+# Size replicas to roughly 1.5x your expected attendees running at the same moment.
+apiVersion: extensions.agents.x-k8s.io/v1beta1
+kind: SandboxWarmPool
+metadata:
+  name: python-box-pool
+  namespace: sandboxes
+spec:
+  replicas: 40
+  sandboxTemplateRef:
+    name: python-box
