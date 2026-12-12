@@ -22,8 +22,11 @@ Colab notebook ──HTTPS + workshop key──> Gateway (FastAPI) ──SDK─�
 | `notebook/sandboxing_ai_agents_workshop.ipynb` | The attendee notebook (Labs 1 to 4 plus bonus) |
 | `stage/` | Terminal versions of the three dangers and the fix, for your laptop on stage |
 | `stage/replay.py` | Replay mode (`--replay`): recorded agent code, run through the real tools, no Gemini |
+| `stage/PLAN_B.md` | Runbook if GKE isn't ready: attendees do Labs 1 and 2, you show Lab 3 and 4 on kind |
+| `stage/escape_demo.py` | Lab 4 on screen: six escape attempts against the sandbox, one line each |
 | `stage/preflight.sh` | Pre-stage check: cluster, warm pool, smoke test, Gemini. Prints GO / USE REPLAY / NO GO |
 | `infra/local/` | kind version of the cluster for rehearsing on a laptop |
+| `recap/` | `make_recap.py` records the six replay demos and renders `devfest_sandbox_recap.mp4` (needs the kind cluster) |
 
 ## 0. Local rehearsal on your laptop (no cloud credits)
 

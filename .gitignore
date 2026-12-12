@@ -2,3 +2,12 @@
 .env
 CLAUDE.md
 *.DS_Store
+# local runtime, never commit
+.venv/
+__pycache__/
+stage/my_project/
+notebook/_test_run/
+recap/recording.json
+recap/
+stage/PLAN_B.md
+stage/escape_demo.py

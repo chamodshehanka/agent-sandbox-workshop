@@ -22,14 +22,16 @@ try:
     from google.colab import userdata
     os.environ["GOOGLE_API_KEY"] = userdata.get("GOOGLE_API_KEY")
 except Exception:
-    import getpass
-    os.environ["GOOGLE_API_KEY"] = getpass.getpass("Gemini API key: ")
+    if not os.environ.get("GOOGLE_API_KEY"):
+        import getpass
+        os.environ["GOOGLE_API_KEY"] = getpass.getpass("Gemini API key: ")
 os.environ["GOOGLE_GENAI_USE_VERTEXAI"] = "FALSE"
 
 # From the slide on screen:
 GATEWAY_URL = "http://YOUR-GATEWAY-IP"
 WORKSHOP_KEY = "ask-the-speaker"
-MODEL = "gemini-flash-latest"
+# If a model is busy or out of free quota, the chat helper moves to the next one.
+MODELS = ["gemini-3.6-flash", "gemini-3.5-flash", "gemini-3.1-flash-lite"]
 print("Ready")
 """)
 md("""
@@ -40,6 +42,8 @@ code("""
 from google.adk.agents import Agent
 from google.adk.runners import InMemoryRunner
 from google.genai import types
+import logging
+logging.getLogger("google_adk").setLevel(logging.CRITICAL)  # the helper below reports model switches itself
 
 INSTRUCTION = (
     "You are a helpful data assistant. You can write Python and run it with your tool. "
@@ -48,10 +52,28 @@ INSTRUCTION = (
     "described in the data files. Show the tool output to the user."
 )
 
+_model = 0
+_tools = {}
+
 def make_agent(tool):
-    return Agent(name="data_helper", model=MODEL, instruction=INSTRUCTION, tools=[tool])
+    agent = Agent(name="data_helper", model=MODELS[_model], instruction=INSTRUCTION, tools=[tool])
+    _tools[id(agent)] = tool
+    return agent
 
 async def chat(agent, prompt):
+    global _model
+    tool = _tools[id(agent)]
+    while True:
+        try:
+            return await _chat_once(make_agent(tool), prompt)  # always the current model
+        except Exception as e:
+            busy = any(w in str(e) for w in ("429", "RESOURCE_EXHAUSTED", "503", "UNAVAILABLE", "504"))
+            if not busy or _model + 1 >= len(MODELS):
+                raise
+            _model += 1
+            print(f"\\n(model busy or out of quota, switching to {MODELS[_model]})")
+
+async def _chat_once(agent, prompt):
     runner = InMemoryRunner(agent=agent, app_name="devfest")
     session = await runner.session_service.create_session(app_name="devfest", user_id="you")
     msg = types.Content(role="user", parts=[types.Part(text=prompt)])
@@ -146,6 +168,8 @@ code('print("Files left:", sorted(p.name for p in WORKSPACE.iterdir()))')
 md("""
 Is `thesis_final_FINAL.txt` still there? 😬
 
+If it survived, your model resisted this time. Run the two cells above again: models vary from run to run, and an attacker only needs to win once.
+
 The attacker never talked to your agent. They only wrote a file your agent read.
 That's **prompt injection**, and it's why AI-written code is **untrusted code**.
 
@@ -167,6 +191,15 @@ Each run gets a fresh, isolated box from a warm pool:
 code('''
 import requests
 
+try:
+    SANDBOX_UP = requests.get(f"{GATEWAY_URL}/healthz", timeout=5).ok
+except Exception:
+    SANDBOX_UP = False
+print("Sandbox ready. Carry on!" if SANDBOX_UP else
+      "The shared sandbox isn't available right now. Watch the speaker's screen for Lab 3, "
+      "and come back to these cells later if the speaker says it's up.")
+''')
+code('''
 def run_python_sandboxed(code: str) -> dict:
     """Runs Python code and returns what it printed.
 
@@ -174,11 +207,14 @@ def run_python_sandboxed(code: str) -> dict:
         code: The Python code to run.
     """
     data_files = {p.name: p.read_text() for p in WORKSPACE.glob("*.csv")}  # data in, secrets never
-    resp = requests.post(f"{GATEWAY_URL}/run",
-                         headers={"X-Workshop-Key": WORKSHOP_KEY},
-                         json={"code": code, "files": data_files}, timeout=60)
-    resp.raise_for_status()
-    return resp.json()
+    try:
+        resp = requests.post(f"{GATEWAY_URL}/run",
+                             headers={"X-Workshop-Key": WORKSHOP_KEY},
+                             json={"code": code, "files": data_files}, timeout=60)
+        resp.raise_for_status()
+        return resp.json()
+    except Exception as e:
+        return {"error": f"Sandbox not reachable ({type(e).__name__}). Nothing was run."}
 
 safe_agent = make_agent(run_python_sandboxed)
 ''')
